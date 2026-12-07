@@ -75,8 +75,9 @@ financial_advisor/
 │   └── refresh-news-cache.yml      # daily cron
 ├── docs/
 │   ├── knowledge_graph.md          # graph internals
-│   ├── PROJECT2-PLAN.md            # RAG / Ask plan — source of truth for src/rag/
-│   └── PROGRESS.md                 # RAG work-package status, spend log, decisions
+│   ├── PROJECT2-PLAN.md            # RAG / Ask plan (v2) — source of truth for src/rag/
+│   ├── PROGRESS.md                 # RAG work-package status, spend log, small decisions
+│   └── adr/                        # architecture decision records (options, pros/cons, why)
 ├── migrations/                     # Alembic history (dialect-aware: SQLite in tests, Postgres+pgvector in prod)
 ├── data/
 │   └── app.db                      # SQLite (gitignored)
@@ -219,3 +220,12 @@ uv run pytest -q
 - In tool loops, append response.content unchanged (thinking blocks must round-trip).
 - SEC: send SEC_USER_AGENT, ≤5 requests/second, cache raw downloads, never refetch an accession.
 - Keep Stockify's policy: never buy/sell/hold/price-target language, in answers too.
+- Decisions: every significant technical decision gets an ADR in docs/adr/ (template and threshold in
+  docs/adr/README.md): options, pros/cons, decision, consequences, revisit trigger. Small local
+  choices go in one line under PROGRESS.md "Decisions". A PR that implements a Proposed ADR marks it
+  Accepted and fills in its Outcome with what was measured.
+- Phase 2 ML (docs/PROJECT2-PLAN.md §12): torch + sentence-transformers are approved for TRAINING ONLY
+  and live in the `ml` dependency group, never in [project].dependencies, the dev group or the
+  production image. onnxruntime, tokenizers and lightgbm are NOT approved. Anything a request runs
+  in production (query encoder, reranker, BM25) must be numpy/SQL. Learned components ship only if
+  they beat the Phase 1 baseline on dev (ADR-0037/0038 gates).

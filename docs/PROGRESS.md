@@ -1,17 +1,28 @@
 # Project 2 progress (docs/PROJECT2-PLAN.md)
 
+> 2026-12-07: plan revised to **v2** (senior review, §0a): new packages P2-C′ and P2-K, order C′ → D → E → F → G → H → K → I → J, 30 decision records in `docs/adr/` (0002–0013 retroactive for P2-A…C). Agreed with Gavin: revise and continue, 3–4 weeks full scope, ~$50 Claude budget, Neon for prod.
+> 2026-12-07 (second round): "build RAG from scratch" = **own the retrieval models** (our BM25, fine-tuned bge-small, learned reranker, ranking-metric eval; Claude still writes answers), delivered as **Phase 2** (P2-L1…L5, Jan 4–17) after Phase 1 ships. Dependencies: torch + sentence-transformers approved for training only (`ml` group); onnxruntime, tokenizers, lightgbm **not** approved. ADR-0031…0039.
+
 | Package | Status | PR | Date | Notes / run ids / cost |
 |---|---|---|---|---|
 | P2-A Prep | ☑ done | — (committed on `feat/rag`) | 2026-10-28 | 106 SQLite tests + 6 pgvector smoke tests passed locally (pg run against the compose db). CI run [40752515475](https://github.com/Gavinchen104/financial_advisor/actions/runs/40752515475) on `2802aa5`: success (lint-and-import, pytest, pytest-pg). |
 | P2-B KG → Postgres | ☑ done | — (committed on `feat/rag`) | 2026-10-28 | 149 SQLite tests pass locally. CI run [40757444110](https://github.com/Gavinchen104/financial_advisor/actions/runs/40757444110) on `0e0c2e1`: success (lint-and-import, pytest, pytest-pg with the 16 pg tests: 6 smoke + 10 KG seed/parity). Seeded the compose DB for real on 2026-10-28 (run from the session via Desktop Commander with Gavin's permission): 524 nodes (514 company, 10 macro), 3,811 edges (2,303 curated, 1,508 gics), 1 edge skipped (`BRK.B` typo, fixed in `_macro.py`, lands on the next JSON rebuild). 16/16 pg tests pass locally against the seeded DB after scoping the P2-A smoke test's cascade assertion to its own rows. |
 | P2-C Filings ingestion | ☑ code done · live embedding run pending (needs `GEMINI_API_KEY` in `.env` + Gavin's go) | — (committed on `feat/rag`) | 2026-10-31 | 225 SQLite tests + 21 pg tests pass (pg lane run locally via Desktop Commander). CI run [41266285772](https://github.com/Gavinchen104/financial_advisor/actions/runs/41266285772) on `5374210`: success (lint-and-import, pytest, pytest-pg). Universe dry run, 50 tickers / 148 filings, all documents cached under `data/raw/edgar/`: 25,783 chunks, ~10.7M embedding tokens ≈ **$1.61**; section split 144/148 (97%) — 10 via title-only headings, 2 via a sibling document (WFC, IBM); fallbacks GE ×3 (headings embedded in page furniture) and IBM 10-K (annual report has no standalone MD&A heading). `results/ingest_summary.md` holds the dry run and is rewritten by the live run. |
-| P2-D Filings → KG | ☐ | | | |
-| P2-E Market facts | ☐ | | | |
-| P2-F Hybrid retrieval | ☐ | | | |
-| P2-G Graph retrieval | ☐ | | | |
-| P2-H Answers + grounding + /ask + UI | ☐ | | | |
-| P2-I Evaluation | ☐ | | | |
+| P2-C′ Refresh + retention + live embed (v2) | ☐ blocked on `GEMINI_API_KEY` + go | | | ADR-0014 |
+| P2-D Filings → KG | ☐ | | | ADR-0017, 0018 |
+| P2-E Market facts | ☐ | | | ADR-0018 |
+| P2-F Hybrid retrieval | ☐ | | | ADR-0006 (scoped exact path), 0015 |
+| P2-G Graph retrieval | ☐ | | | ADR-0016 |
+| P2-H Answers + grounding + /ask + UI | ☐ | | | ADR-0019 … 0025 |
+| P2-K Hardening + ops + Neon + merge (v2) | ☐ | | | ADR-0024, 0026, 0027, 0028, 0030 |
+| P2-I Evaluation | ☐ | | | ADR-0029 |
 | P2-J Ship + README | ☐ | | | |
+| **Phase 2: own the retrieval models** (§12, from 2027-01-04) | | | | ADR-0031, 0032, 0039 |
+| P2-L1 Retrieval eval suite | ☐ | | | ADR-0033 |
+| P2-L2 Our own BM25 | ☐ | | | ADR-0034 (schema sign-off) |
+| P2-L3 Training data | ☐ | | | ADR-0036 |
+| P2-L4 Fine-tuned encoder + serving gate | ☐ | | | ADR-0035, 0037 |
+| P2-L5 Learned reranker | ☐ | | | ADR-0038 |
 
 ## P2-A — what landed
 - Deps: `anthropic`, `pgvector`, `numpy`, `rapidfuzz`, `tenacity`; dev: `pymupdf`, `pytest-mock`, `respx`. Pytest markers `pg` and `live` registered.
@@ -55,6 +66,8 @@
 |---|---|---|---|
 
 ## Decisions
+Significant decisions live in [`docs/adr/`](adr/README.md) (options, pros/cons, revisit trigger). This list keeps the small, local ones.
+- 2026-12-07 (v2 review): plan revised and decision records added; see PROJECT2-PLAN.md §0a for findings F1–F13 and the sign-off list (ask_log observability columns, `disclaimer`/`request_id` in the `/ask` response, ruff, DOMPurify, pgvector ≥ 0.8 on prod).
 - 2026-10-28: The Postgres-only RAG tables (`kg_*`, `filing_*`) are raw DDL in the migration, not ORM models; `env.py` excludes them from autogenerate. Only `ask_log` is an ORM model because it must exist on SQLite too — keeps the SQLite suite and `alembic check` clean.
 - 2026-10-28: pg tests read `PG_TEST_URL` (conftest forces `DATABASE_URL` to SQLite before importing `src`). When it is set but the DB is unreachable the tests fail rather than skip, so CI cannot go green without the pgvector service.
 - 2026-10-28: `llm.Budget.reserve()` guards with a worst-case local estimate (chars/4 input + full `max_tokens` output), so no call can cross `--max-usd`; `llm.estimate()` (`count_tokens`) is the exact number for `--dry-run`.

@@ -1,4 +1,6 @@
 .env
+# personal checklist (job-search notes); keep it out of the public repo
+docs/TODO-gavin.md
 data/*
 !data/universe.txt
 logs/
